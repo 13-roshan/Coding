@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Procedural Babel World Engine</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Courier New', Courier, monospace; background: #0f0f13; color: #e0e0e0; display: flex; height: 100vh; overflow: hidden; }
+        
+        #world-container { flex: 1; position: relative; background: #16161e; display: flex; flex-direction: column; align-items: center; justify-content: center; border-right: 2px solid #2a2a3a; }
+        #grid { display: grid; grid-template-columns: repeat(4, 110px); gap: 20px; padding: 20px; }
+        
+        .world-object { width: 110px; height: 110px; border-radius: 12px; border: 2px solid rgba(255,255,255,0.1); display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s ease; text-align: center; padding: 5px; }
+        .world-object:hover { transform: translateY(-4px); border-color: #7aa2f7; box-shadow: 0 4px 15px rgba(122, 162, 247, 0.2); }
+        .object-icon { font-size: 28px; margin-bottom: 5px; }
+        .object-type { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: #a9b1d6; }
+        
+        #sidebar { width: 450px; background: #1a1b26; display: flex; flex-direction: column; padding: 20px; gap: 15px; }
+        h2 { font-size: 16px; color: #7aa2f7; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 5px; }
+        
+        textarea { width: 100%; height: 120px; background: #16161e; border: 1px solid #2f334d; color: #c0caf5; padding: 10px; font-family: inherit; border-radius: 6px; resize: none; font-size: 12px; }
+        textarea:focus { outline: 1px solid #7aa2f7; }
+        
+        button { background: #7aa2f7; color: #15161e; border: none; padding: 10px 15px; font-weight: bold; border-radius: 6px; cursor: pointer; font-family: inherit; transition: 0.2s; }
+        button:hover { background: #89ddff; }
+        
+        .inspector-card { background: #16161e; border: 1px solid #2f334d; border-radius: 6px; padding: 15px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
+        .data-label { color: #565f89; font-weight: bold; text-transform: uppercase; font-size: 10px; margin-top: 5px; }
+        .data-value { color: #bb9af7; word-break: break-all; }
+        .data-text { background: #0f0f13; padding: 10px; border-radius: 4px; color: #9ece6a; max-height: 150px; overflow-y: auto; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+    <div id="world-container">
+        <h2 style="position: absolute; top: 20px; left: 20px;">World Objects</h2>
+        <div id="grid"></div>
+    </div>
+
+    <div id="sidebar">
+        <div>
+            <h2>1. Encode Text into Object</h2>
+            <textarea id="text-input" placeholder="Type a sentence, paragraph, or 10,000-word essay..."></textarea>
+            <button onclick="addTextToObject()" style="margin-top: 8px; width: 100%;">Map Text To World Object</button>
+        </div>
+
+        <h2>2. Object Inspector</h2>
+        <div class="inspector-card" id="inspector">
+            <p style="color: #565f89; text-align: center; margin-top: 40px;">Select an object in the world to extract its mathematical seed, Babel address, and decoded text.</p>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. DETERMINISTIC PRNG (Mulberry32) ---
+        function mulberry32(a) {
+            return function() {
+              let t = a += 0x6D2B79F5;
+              t = Math.imul(t ^ t >>> 15, t | 1);
+              t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+              return ((t ^ t >>> 14) >>> 0) / 4294967296;
+            }
+        }
+
+        // --- 2. HASH FUNCTION (Text -> Huge Integer Seed) ---
+        function hashTextToSeed(str) {
+            let hash = 0;
+            for (let i = 0; i < str.length; i++) {
+                let char = str.charCodeAt(i);
+                hash = ((hash << 5) - hash) + char;
+                hash |= 0; // Convert to 32bit integer
+            }
+            return Math.abs(hash);
+        }
+
+        // --- 3. BABEL ADDRESS GENERATOR ---
+        function deriveBabelAddress(seed, textLength) {
+            const rng = mulberry32(seed);
+            const hex = Math.floor(rng() * 1000000).toString(16).toUpperCase();
+            const vol = Math.floor(rng() * 32) + 1;
+            const shelf = Math.floor(rng() * 4) + 1;
+            const book = Math.floor(rng() * 30) + 1;
+            const page = Math.floor(rng() * 410) + 1;
+            
+            return `Hex:${hex}-V${vol}-S${shelf}-B${book}-P${page} [Len:${textLength}]`;
+        }
+
+        // --- 4. WORLD STATE MANAGEMENT ---
+        let worldObjects = [];
+        const objectIcons = { house: "🏠", rock: "🪨", leaf: "🍃", tree: "🌲" };
+
+        function createProceduralObject(text, customSeed = null) {
+            const seed = customSeed !== null ? customSeed : hashTextToSeed(text);
+            const rng = mulberry32(seed);
+
+            // Select object visual attributes based strictly on PRNG
+            const types = ["house", "rock", "leaf", "tree"];
+            const type = types[Math.floor(rng() * types.length)];
+            const hue = Math.floor(rng() * 360);
+            const rotation = Math.floor(rng() * 360);
+            const scale = (0.8 + (rng() * 0.4)).toFixed(2);
+
+            return {
+                id: worldObjects.length + 1,
+                seed: seed,
+                type: type,
+                hue: hue,
+                rotation: rotation,
+                scale: scale,
+                textLength: text.length,
+                babelAddress: deriveBabelAddress(seed, text.length),
+                rawText: text
+            };
+        }
+
+        // Render objects in the CSS grid
+        function renderWorld() {
+            const grid = document.getElementById("grid");
+            grid.innerHTML = "";
+
+            worldObjects.forEach(obj => {
+                const el = document.createElement("div");
+                el.className = "world-object";
+                el.style.backgroundColor = `hsl(${obj.hue}, 40%, 20%)`;
+                el.style.transform = `rotate(${obj.rotation}deg) scale(${obj.scale})`;
+                
+                el.innerHTML = `
+                    <div class="object-icon" style="transform: rotate(-${obj.rotation}deg)">${objectIcons[obj.type]}</div>
+                    <div class="object-type" style="transform: rotate(-${obj.rotation}deg)">#${obj.id} ${obj.type}</div>
+                `;
+
+                el.onclick = () => inspectObject(obj);
+                grid.appendChild(el);
+            });
+        }
+
+        // Render inspect card details when clicked
+        function inspectObject(obj) {
+            const inspector = document.getElementById("inspector");
+            inspector.innerHTML = `
+                <div>
+                    <div class="data-label">Selected Entity</div>
+                    <div class="data-value" style="font-size: 16px; font-weight: bold; color: #7aa2f7;">
+                        ${objectIcons[obj.type]} ${obj.type.toUpperCase()} #${obj.id}
+                    </div>
+                </div>
+
+                <div>
+                    <div class="data-label">Library of Babel Address</div>
+                    <div class="data-value"><code>${obj.babelAddress}</code></div>
+                </div>
+
+                <div>
+                    <div class="data-label">Deterministic Seed</div>
+                    <div class="data-value">${obj.seed}</div>
+                </div>
+
+                <div>
+                    <div class="data-label">Procedural Parameters</div>
+                    <div class="data-value">Hue: ${obj.hue}° | Rotation: ${obj.rotation}° | Scale: ${obj.scale}x</div>
+                </div>
+
+                <div>
+                    <div class="data-label">Decoded Payload Text (${obj.textLength} chars)</div>
+                    <div class="data-text">${escapeHtml(obj.rawText)}</div>
+                </div>
+            `;
+        }
+
+        function escapeHtml(text) {
+            return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        }
+
+        function addTextToObject() {
+            const textarea = document.getElementById("text-input");
+            const text = textarea.value.trim();
+            
+            if (!text) {
+                alert("Please write or paste some text first!");
+                return;
+            }
+
+            const newObj = createProceduralObject(text);
+            worldObjects.push(newObj);
+            renderWorld();
+            inspectObject(newObj);
+            textarea.value = "";
+        }
+
+        // Initialize with 3 pre-generated objects
+        worldObjects.push(createProceduralObject("The Library is a sphere whose exact center is any one of its hexagons."));
+        worldObjects.push(createProceduralObject("A tiny leaf sitting quietly at the corner of the world."));
+        worldObjects.push(createProceduralObject("Chapter 1: The journey of a thousand miles begins with a single deterministic seed."));
+        renderWorld();
+
+    </script>
+</body>
+</html>
